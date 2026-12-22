@@ -21,6 +21,7 @@
 #include "clang/StaticAnalyzer/Core/PathSensitive/CallEvent.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/CheckerContext.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/CheckerHelpers.h"
+#include "clang/StaticAnalyzer/Core/PathSensitive/InvalidationRequest.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/ProgramStateTrait.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/ProgramState_Fwd.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/SVals.h"
@@ -376,9 +377,9 @@ bool BlockInCriticalSectionChecker::evalCall(const CallEvent &Call,
   // constructor.
   if (const auto *Ctor = dyn_cast<AnyCXXConstructorCall>(&Call)) {
     const MemRegion *ObjRegion = Ctor->getCXXThisVal().getAsRegion();
-    State = State->invalidateRegions(ObjRegion, C.getCFGElementRef(),
-                                     C.blockCount(), C.getStackFrame(),
-                                     /*CausesPointerEscape=*/false);
+    State = InvalidationRequest::forCall(Call, C.blockCount())
+                .invalidate(ObjRegion)
+                .apply(State);
   }
   handleLock(*Desc, Call, C, State);
   return true;
