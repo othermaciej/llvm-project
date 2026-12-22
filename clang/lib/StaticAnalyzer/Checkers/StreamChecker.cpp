@@ -22,6 +22,7 @@
 #include "clang/StaticAnalyzer/Core/PathSensitive/CheckerContext.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/CheckerHelpers.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/InvalidationRequest.h"
+#include "clang/StaticAnalyzer/Core/PathSensitive/MemoryEffects.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/ProgramState.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/ProgramStateTrait.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/SymbolManager.h"
@@ -901,10 +902,10 @@ escapeByStartIndexAndCount(ProgramStateRef State, const CallEvent &Call,
 static ProgramStateRef escapeArgs(ProgramStateRef State, CheckerContext &C,
                                   const CallEvent &Call,
                                   ArrayRef<unsigned int> EscapingArgs) {
-  InvalidationRequest Req = InvalidationRequest::forCall(Call, C.blockCount());
+  MemoryEffects Effects = MemoryEffects::forCall(Call, C.blockCount());
   for (unsigned Idx : EscapingArgs)
-    Req.invalidate(Call.getArgSVal(Idx));
-  return Req.apply(State);
+    Effects.overwrites(Call.getArgSVal(Idx));
+  return Effects.apply(State);
 }
 
 //===----------------------------------------------------------------------===//
