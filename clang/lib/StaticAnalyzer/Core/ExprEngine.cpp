@@ -50,10 +50,10 @@
 #include "clang/StaticAnalyzer/Core/PathSensitive/DynamicExtent.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/EntryPointStats.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/ExplodedGraph.h"
-#include "clang/StaticAnalyzer/Core/PathSensitive/InvalidationRequest.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/LoopUnrolling.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/LoopWidening.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/MemRegion.h"
+#include "clang/StaticAnalyzer/Core/PathSensitive/MemoryEffects.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/ProgramState.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/ProgramStateTrait.h"
 #include "clang/StaticAnalyzer/Core/PathSensitive/ProgramState_Fwd.h"
@@ -423,11 +423,9 @@ ProgramStateRef ExprEngine::createTemporaryRegionIfNeeded(
       break;
     case SubobjectAdjustment::MemberPointerAdjustment: {
       // FIXME: Unimplemented.
-      State =
-          InvalidationRequest(getCFGElementRef(), getNumVisitedCurrent(), SF)
-              .invalidate(Reg)
-              .withEscape(InvalidationRequest::Escape::ToUnknownCode)
-              .apply(State);
+      State = MemoryEffects(getCFGElementRef(), getNumVisitedCurrent(), SF)
+                  .escapes(Reg)
+                  .apply(State);
       return State;
     }
     }
@@ -3475,16 +3473,12 @@ void ExprEngine::VisitAtomicExpr(const AtomicExpr *AE, ExplodedNode *Pred,
   ProgramStateRef State = Pred->getState();
   const StackFrame *SF = Pred->getStackFrame();
 
-  SmallVector<SVal, 8> ValuesToInvalidate;
+  MemoryEffects Effects(getCFGElementRef(), getNumVisitedCurrent(), SF);
   for (const Stmt *SubExpr : AE->children()) {
     SVal SubExprVal = State->getSVal(cast<Expr>(SubExpr), SF);
-    ValuesToInvalidate.push_back(SubExprVal);
+    Effects.escapes(SubExprVal);
   }
-
-  State = InvalidationRequest(getCFGElementRef(), getNumVisitedCurrent(), SF)
-              .invalidate(ValuesToInvalidate)
-              .withEscape(InvalidationRequest::Escape::ToUnknownCode)
-              .apply(State);
+  State = Effects.apply(State);
 
   Dst.insert(Engine.makeNodeWithBinding(Pred, AE, UnknownVal(), State));
 }
@@ -3811,10 +3805,9 @@ void ExprEngine::VisitGCCAsmStmt(const GCCAsmStmt *A, ExplodedNode *Pred,
 
   ProgramStateRef state = Pred->getState();
   auto Invalidate = [&](Loc LV) {
-    state = InvalidationRequest(getCFGElementRef(), getNumVisitedCurrent(),
-                                Pred->getStackFrame())
-                .invalidate(LV)
-                .withEscape(InvalidationRequest::Escape::ToUnknownCode)
+    state = MemoryEffects(getCFGElementRef(), getNumVisitedCurrent(),
+                          Pred->getStackFrame())
+                .escapes(LV)
                 .apply(state);
   };
 
