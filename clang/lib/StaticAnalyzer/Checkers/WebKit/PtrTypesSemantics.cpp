@@ -17,6 +17,7 @@
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Analysis/Analyses/LifetimeSafety/LifetimeAnnotations.h"
 #include "clang/Analysis/DomainSpecific/CocoaConventions.h"
+#include "clang/Basic/Builtins.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringSet.h"
@@ -326,6 +327,71 @@ bool isStdOrWTFMove(const clang::FunctionDecl *F) {
     return false;
   auto NsName = safeGetName(Namespace);
   return (NsName == "WTF" || NsName == "std") && FnName == "move";
+}
+
+bool isOwnerClass(const clang::CXXRecordDecl *R) {
+  if (!R)
+    return false;
+  if (R->hasAttr<OwnerAttr>() ||
+      (R->isInStdNamespace() && safeGetName(R) == "expected"))
+    return true;
+  auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(R);
+  if (!CTSD || CTSD->isExplicitSpecialization())
+    return false;
+  auto Pattern = CTSD->getSpecializedTemplateOrPartial();
+  if (auto *Partial =
+          dyn_cast_if_present<ClassTemplatePartialSpecializationDecl *>(
+              Pattern))
+    return Partial->hasAttr<OwnerAttr>();
+  return CTSD->getSpecializedTemplate()
+      ->getTemplatedDecl()
+      ->hasAttr<OwnerAttr>();
+}
+
+bool isStdExpectedAccessor(const clang::CXXMethodDecl *M) {
+  auto *R = M ? M->getParent() : nullptr;
+  if (!R || !R->isInStdNamespace() || safeGetName(R) != "expected")
+    return false;
+  auto Name = safeGetName(M);
+  return Name == "value" || Name == "error";
+}
+
+bool isBorrowReferentAccessor(const clang::CXXMethodDecl *M) {
+  auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      M ? M->getParent() : nullptr);
+  if (!CTSD || !isBorrow(CTSD) || !CTSD->getTemplateArgs().size() ||
+      CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
+    return false;
+  QualType Result = M->getReturnType()->getPointeeType();
+  QualType Referent = CTSD->getTemplateArgs()[0].getAsType();
+  return !Result.isNull() &&
+         Result.getCanonicalType().getUnqualifiedType() ==
+             Referent.getCanonicalType().getUnqualifiedType();
+}
+
+bool isDereferenceOperator(OverloadedOperatorKind Op) {
+  return Op == OO_Star || Op == OO_Arrow;
+}
+
+bool isArrowOperator(OverloadedOperatorKind Op) { return Op == OO_Arrow; }
+
+bool isPipeOperator(OverloadedOperatorKind Op) { return Op == OO_Pipe; }
+
+bool isElementAccessOperator(OverloadedOperatorKind Op) {
+  return Op == OO_Subscript || Op == OO_Star;
+}
+
+bool isStdForward(const clang::FunctionDecl *F) {
+  return F && F->getBuiltinID() == Builtin::BIforward;
+}
+
+bool isBorrowFunction(const clang::FunctionDecl *F) {
+  return F && F->getNumParams() == 1 && isBorrowType(F->getReturnType()) &&
+         lifetimes::paramIsLifetimeBound(*F->getParamDecl(0));
+}
+
+bool isGetIf(const clang::FunctionDecl *F) {
+  return safeGetName(F) == "get_if";
 }
 
 template <typename Predicate>

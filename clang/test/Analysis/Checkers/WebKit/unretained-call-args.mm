@@ -672,3 +672,14 @@ SomeObj *allocObj();
   return stringForImage(image.get());
 }
 @end
+
+namespace const_retain_ptr_member {
+
+// RetainPtr keeps the existing behavior: a borrow from it is accepted wherever it lives.
+struct PlainHolder {
+  const RetainPtr<CFArrayRef> m_array;
+  RetainPtr<CFArrayRef> m_mutableArray;
+  CFIndex count() { return CFArrayGetCount(m_array.get()) + CFArrayGetCount(m_mutableArray.get()); }
+};
+
+} // namespace const_retain_ptr_member

@@ -84,6 +84,13 @@ bool isNullPtr(const clang::Expr *E);
 /// \returns true if E is a MemberExpr accessing a const smart pointer type.
 bool isConstOwnerPtrMemberExpr(const clang::Expr *E);
 
+/// \returns false if the smart pointer \p Origin, from which an argument of a
+/// call to \p Callee in \p Caller is borrowed, may be reassigned, cleared,
+/// moved from, or destroyed during the call. Applies to Ref, RefPtr,
+/// CheckedRef, CheckedPtr, and const smart pointer members.
+bool isOriginStableDuringCall(const Expr *Origin, const Decl *Caller,
+                              const Decl *Callee);
+
 /// \returns true if E is a MemberExpr accessing a member variable which
 /// supports CheckedPtr.
 bool isExprToGetCheckedPtrCapableMember(const clang::Expr *E);

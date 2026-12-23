@@ -9,6 +9,7 @@
 #ifndef LLVM_CLANG_ANALYZER_WEBKIT_PTRTYPESEMANTICS_H
 #define LLVM_CLANG_ANALYZER_WEBKIT_PTRTYPESEMANTICS_H
 
+#include "clang/Basic/OperatorKinds.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
@@ -187,6 +188,42 @@ bool isUniquePtr(const std::string &Name);
 
 /// \returns true if \p Name is a smart pointer type name, false if not.
 bool isSmartPtrClass(const std::string &Name);
+
+/// \returns true if \p R is an owner type ([[gsl::Owner]], which Clang adds to
+/// standard owners such as unique_ptr, optional and vector), or std::expected.
+/// A specialization of an annotated template is an owner unless it comes from
+/// an unannotated partial or explicit specialization.
+bool isOwnerClass(const clang::CXXRecordDecl *R);
+
+/// \returns true if \p M is value() or error() of std::expected, which Clang
+/// does not know as an owner.
+bool isStdExpectedAccessor(const clang::CXXMethodDecl *M);
+
+/// \returns true if \p M is a method of Borrow<T> returning a T& or T*: get(),
+/// operator->, operator T&.
+bool isBorrowReferentAccessor(const clang::CXXMethodDecl *M);
+
+/// \returns true if \p Op is operator* or operator->.
+bool isDereferenceOperator(clang::OverloadedOperatorKind Op);
+
+/// \returns true if \p Op is operator->.
+bool isArrowOperator(clang::OverloadedOperatorKind Op);
+
+/// \returns true if \p Op is operator|, as in r | std::views::reverse.
+bool isPipeOperator(clang::OverloadedOperatorKind Op);
+
+/// \returns true if \p Op is operator[] or operator*.
+bool isElementAccessOperator(clang::OverloadedOperatorKind Op);
+
+/// \returns true if \p F is std::forward.
+bool isStdForward(const clang::FunctionDecl *F);
+
+/// \returns true if \p F returns a Borrow of its lifetimebound argument, like
+/// WTF::borrow().
+bool isBorrowFunction(const clang::FunctionDecl *F);
+
+/// \returns true if \p F is named get_if.
+bool isGetIf(const clang::FunctionDecl *F);
 
 /// \returns true if \p M is getter of a ref-counted class, false if not.
 std::optional<bool> isGetterOfSafePtr(const clang::CXXMethodDecl *Method);

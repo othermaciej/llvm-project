@@ -206,7 +206,8 @@ public:
       std::optional<bool> IsUnsafe = Model->isUnsafePtr(E->getReceiverType());
       const Expr *Origin = nullptr;
       if (IsUnsafe && *IsUnsafe &&
-          !isPtrOriginSafe(Receiver, &Origin, E->getReceiverType())) {
+          !isPtrOriginSafe(Receiver, D, /*Callee=*/nullptr, &Origin,
+                           E->getReceiverType())) {
         if (isAllocInit(E))
           return;
         reportBugOnReceiver(E->getMethodDecl(), Receiver, D, Origin);
@@ -227,7 +228,7 @@ public:
       if (!IsUnsafe || !(*IsUnsafe))
         continue;
       const Expr *Origin = nullptr;
-      if (isPtrOriginSafe(Arg, &Origin, ArgType))
+      if (isPtrOriginSafe(Arg, D, /*Callee=*/nullptr, &Origin, ArgType))
         continue;
       reportBug(MethodDecl, Arg, Param, D, Origin);
     }
@@ -263,7 +264,7 @@ public:
       return;
 
     const Expr *Origin = nullptr;
-    if (isPtrOriginSafe(Receiver, &Origin, ParamType))
+    if (isPtrOriginSafe(Receiver, DeclWithIssue, Callee, &Origin, ParamType))
       return;
 
     reportBugOnThis(Callee, Receiver, DeclWithIssue, Origin);
@@ -279,13 +280,14 @@ public:
       Arg = DefaultArg->getExpr();
 
     const Expr *Origin = nullptr;
-    if (isPtrOriginSafe(Arg, &Origin, ParamType))
+    if (isPtrOriginSafe(Arg, DeclWithIssue, Callee, &Origin, ParamType))
       return;
 
     reportBug(Callee, Arg, Param, DeclWithIssue, Origin);
   }
 
-  bool isPtrOriginSafe(const Expr *Arg, const Expr **Origin = nullptr,
+  bool isPtrOriginSafe(const Expr *Arg, const Decl *Caller, const Decl *Callee,
+                       const Expr **Origin = nullptr,
                        QualType SinkType = QualType()) const {
     return tryToFindPtrOrigin(
         Arg, /*StopAtFirstRefCountedObj=*/true,
@@ -302,7 +304,8 @@ public:
         [&](const clang::Expr *ArgOrigin, bool IsSafe,
             bool /*OriginDependsOnFullExpressionTemporary*/,
             bool PtrIsLifetimeBoundToOrigin) {
-          if (IsSafe)
+          bool IsStable = isOriginStableDuringCall(ArgOrigin, Caller, Callee);
+          if (IsSafe && IsStable)
             return true;
           if (isNullPtr(ArgOrigin))
             return true;
@@ -315,13 +318,14 @@ public:
             return true;
           if (isa<ObjCStringLiteral>(ArgOrigin))
             return true;
-          if (!Model->checksForInteriorDestruction() &&
+          if (!Model->checksForInteriorDestruction() && IsStable &&
               originOutlivesCall(ArgOrigin))
             return true;
           if (EFA.isACallToEnsureFn(ArgOrigin)) {
             auto *MCE = dyn_cast<CXXMemberCallExpr>(ArgOrigin);
             assert(MCE);
-            if (isPtrOriginSafe(MCE->getImplicitObjectArgument()))
+            if (isPtrOriginSafe(MCE->getImplicitObjectArgument(), Caller,
+                                Callee))
               return true;
           }
           if (Model->isSafeExpr(ArgOrigin, PtrIsLifetimeBoundToOrigin, SinkType,

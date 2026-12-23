@@ -3975,17 +3975,35 @@ The implementation of this rule is a heuristic - we define a whitelist of kinds 
 
 Allowed kinds of arguments:
 
-- values obtained from ref-counted objects (including temporaries as those survive the call too)
+- values obtained from ref-counted objects whose storage the callee can't reassign or destroy:
+  - temporaries (they survive the call), locals and parameters
+  - members of temporaries, locals and parameters held by value, including elements of `[[gsl::Owner]]` types reached
+    through `operator[]`, `operator*`, `operator->` or a `[[clang::lifetimebound]]` accessor
+  - `const` members of an object that outlives the call
+  - members of `this` annotated `guarded_by` a lock that is held, if the callee doesn't require that lock
+  - `const` globals, `NeverDestroyed` variables and singletons
+
+  A local reference or range-for variable is judged by the storage it refers to.
 
   ```cpp
   RefCountable* provide_uncounted();
   void consume(RefCountable*);
 
-  void foo() {
-    RefPtr<RefCountable> rc = makeRef(provide_uncounted());
-    consume(rc.get()); // ok
-    consume(makeRef(provide_uncounted()).get()); // ok
-  }
+  struct Foo {
+    RefPtr<RefCountable> member;
+    const RefPtr<RefCountable> constMember;
+    Vector<RefPtr<RefCountable>> list;
+
+    void foo() {
+      RefPtr<RefCountable> rc = makeRef(provide_uncounted());
+      consume(rc.get()); // ok
+      consume(makeRef(provide_uncounted()).get()); // ok
+      consume(constMember.get()); // ok
+      consume(member.get()); // warn
+      for (auto& item : list)
+        consume(item.get()); // warn
+    }
+  };
   ```
 
 - forwarding uncounted arguments from caller to callee
@@ -4049,7 +4067,7 @@ void foo(CheckedObject* a, CheckedObject& b) {
 
 The goal of this rule is to make sure that lifetime of any dynamically allocated NS or CF objects passed as a call argument keeps its memory region past the end of the call. This applies to call to any function, method, lambda, function pointer or functor. NS or CF objects aren't supposed to be allocated on stack so we check arguments for parameters of raw pointers and references to unretained types.
 
-The rules of when to use and not to use RetainPtr or OSObjectPtr are same as alpha.webkit.UncountedCallArgsChecker for ref-counted objects.
+The rules of when to use and not to use RetainPtr or OSObjectPtr are same as alpha.webkit.UncountedCallArgsChecker for ref-counted objects, except that a value obtained from a RetainPtr or OSObjectPtr is allowed wherever the smart pointer is stored.
 
 #### alpha.webkit.UncountedLocalVarsChecker
 
